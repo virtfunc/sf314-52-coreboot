@@ -534,11 +534,21 @@ index 0000000000..3afc4edf51
 +}
 diff --git a/src/mainboard/acer/sf314_52/devicetree.cb b/src/mainboard/acer/sf314_52/devicetree.cb
 new file mode 100644
-index 0000000000..c06fd54932
+index 0000000000..652ae820fd
 --- /dev/null
 +++ b/src/mainboard/acer/sf314_52/devicetree.cb
-@@ -0,0 +1,85 @@
+@@ -0,0 +1,95 @@
 +chip soc/intel/skylake
++
++	# Enable Enhanced Intel SpeedStep (P-states) and 95C TCC (matches U5001 G709T1UF, SU4EA p.50)
++	register "eist_enable" = "true"
++	register "tcc_offset" = "5"
++
++	# Power limits for KBL-R U42 on 45W UMA board (SU4EA p.80 VRM / p.88 49.5W PROCHOT# limit)
++	register "power_limits_config" = "{
++		.tdp_pl1_override = 25,
++		.tdp_pl2_override = 30,
++	}"
 +
 +	# Keep LPSS UART0 untouched by FSP-S so serial console survives ramstage
 +	register "SerialIoDevMode" = "{

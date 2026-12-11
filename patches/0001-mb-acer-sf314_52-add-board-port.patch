@@ -1,0 +1,1059 @@
+diff --git a/src/mainboard/acer/sf314_52/Kconfig b/src/mainboard/acer/sf314_52/Kconfig
+new file mode 100644
+index 0000000000..e3be6166c6
+--- /dev/null
++++ b/src/mainboard/acer/sf314_52/Kconfig
+@@ -0,0 +1,40 @@
++## SPDX-License-Identifier: GPL-2.0-only
++
++if BOARD_ACER_SF314_52
++
++config BOARD_SPECIFIC_OPTIONS
++	def_bool y
++	select BOARD_ROMSIZE_KB_8192
++	select CRB_TPM
++	select HAVE_INTEL_PTT
++	select DRIVERS_I2C_HID
++	select DRIVERS_OPTION_CFR_ENABLED
++	select HAVE_ACPI_RESUME
++	select HAVE_ACPI_TABLES
++	select HAVE_SPD_IN_CBFS
++	select INTEL_LPSS_UART_FOR_CONSOLE
++	select MAINBOARD_HAS_TPM2
++	select SOC_INTEL_KABYLAKE
++
++config MAINBOARD_DIR
++	default "acer/sf314_52"
++
++config MAINBOARD_PART_NUMBER
++	default "Swift SF314-52"
++
++config MAINBOARD_FAMILY
++	default "Swift 3"
++
++config DIMM_SPD_SIZE
++	default 512
++
++config UART_FOR_CONSOLE
++	default 0
++
++config CBFS_SIZE
++	default 0x500000
++
++config MAX_CPUS
++	default 8
++
++endif
+diff --git a/src/mainboard/acer/sf314_52/Kconfig.name b/src/mainboard/acer/sf314_52/Kconfig.name
+new file mode 100644
+index 0000000000..291a726dee
+--- /dev/null
++++ b/src/mainboard/acer/sf314_52/Kconfig.name
+@@ -0,0 +1,4 @@
++## SPDX-License-Identifier: GPL-2.0-only
++
++config BOARD_ACER_SF314_52
++	bool "Swift 3 SF314-52 (Suntory_KL / SU4EA)"
+diff --git a/src/mainboard/acer/sf314_52/Makefile.mk b/src/mainboard/acer/sf314_52/Makefile.mk
+new file mode 100644
+index 0000000000..b110eca183
+--- /dev/null
++++ b/src/mainboard/acer/sf314_52/Makefile.mk
+@@ -0,0 +1,9 @@
++## SPDX-License-Identifier: GPL-2.0-only
++
++subdirs-y += spd
++
++bootblock-y += bootblock.c
++romstage-y += romstage.c
++ramstage-y += ramstage.c
++ramstage-y += mainboard.c
++ramstage-$(CONFIG_DRIVERS_OPTION_CFR) += cfr.c
+diff --git a/src/mainboard/acer/sf314_52/acpi/ec.asl b/src/mainboard/acer/sf314_52/acpi/ec.asl
+new file mode 100644
+index 0000000000..b7423495ab
+--- /dev/null
++++ b/src/mainboard/acer/sf314_52/acpi/ec.asl
+@@ -0,0 +1,278 @@
++/* SPDX-License-Identifier: GPL-2.0-only */
++
++Device (EC0)
++{
++	Name (_HID, EisaId ("PNP0C09"))
++	Name (_UID, 0)
++	Name (_GPE, 0x50)
++
++	Name (_CRS, ResourceTemplate ()
++	{
++		IO (Decode16, 0x0062, 0x0062, 0x00, 0x01)
++		IO (Decode16, 0x0066, 0x0066, 0x00, 0x01)
++	})
++
++	Mutex (MUEC, 0)
++
++	OperationRegion (ECW1, SystemMemory, 0xFEFF0380, 0x80)
++	Field (ECW1, ByteAcc, Lock, Preserve)
++	{
++		Offset (0x01),
++		EPWS, 8,
++		EB0S, 8,
++		Offset (0x10),
++		B0PN, 16,
++		B0VL, 16,
++		B0RC, 16,
++		B0FC, 16,
++		B0ST, 16,
++		B0CC, 16,
++		Offset (0x50),
++		B0DC, 16,
++		B0DV, 16,
++	}
++
++	OperationRegion (ECW2, SystemMemory, 0xFEFF0700, 0x80)
++	Field (ECW2, ByteAcc, Lock, Preserve)
++	{
++		ESEM, 8,
++		CMD1, 8,
++		CDT1, 8,
++		CDT2, 8,
++		CDT3, 8,
++		Offset (0x40),
++		EDA1, 8,
++	}
++
++	Method (RR_M, 1, Serialized)
++	{
++		If (Acquire (MUEC, 0xFFFF) == 0) {
++			CDT2 = Arg0 & 0xFF
++			CDT1 = (Arg0 >> 8) & 0xFF
++			CMD1 = 0x80
++			ESEM = 0x0F
++			Local0 = 0x7F
++			While (Local0 && CMD1) {
++				Sleep (1)
++				Local0--
++			}
++			If (CMD1 == 0) {
++				Local0 = EDA1
++			} Else {
++				Local0 = Ones
++			}
++			Release (MUEC)
++			Return (Local0)
++		}
++		Return (Ones)
++	}
++
++	Method (WR_M, 2, Serialized)
++	{
++		If (Acquire (MUEC, 0xFFFF) == 0) {
++			CDT2 = Arg0 & 0xFF
++			CDT1 = (Arg0 >> 8) & 0xFF
++			CDT3 = Arg1
++			CMD1 = 0x81
++			ESEM = 0x0F
++			Local0 = 0x7F
++			While (Local0 && CMD1) {
++				Sleep (1)
++				Local0--
++			}
++			If (CMD1 == 0) {
++				Local0 = 1
++			} Else {
++				Local0 = Ones
++			}
++			Release (MUEC)
++			Return (Local0)
++		}
++		Return (Ones)
++	}
++
++	Method (RP_N, 2, Serialized)
++	{
++		If (Acquire (MUEC, 0xFFFF) == 0) {
++			Local0 = Arg0
++			If (Local0 >= 0x41) {
++				Local0 -= 0x41
++			}
++			Local0 <<= 4
++			Local0 |= Arg1
++			CDT2 = Local0
++			CDT1 = 0
++			CMD1 = 0x87
++			ESEM = 0x0F
++			Local0 = 0x7F
++			While (Local0 && CMD1) {
++				Sleep (1)
++				Local0--
++			}
++			If (CMD1 == 0) {
++				Local0 = EDA1
++			} Else {
++				Local0 = Ones
++			}
++			Release (MUEC)
++			Return (Local0)
++		}
++		Return (Ones)
++	}
++
++	Method (_INI, 0, Serialized)
++	{
++		If (Acquire (MUEC, 0xFFFF) == 0) {
++			CDT1 = 0x16
++			CMD1 = 0xB2
++			ESEM = 0x0F
++			Local0 = 0x7F
++			While (Local0 && CMD1) {
++				Sleep (1)
++				Local0--
++			}
++			Release (MUEC)
++		}
++
++		Local0 = RR_M (0x04A0)
++		If (Local0 != Ones) {
++			Local0 |= 0x88
++			Local0 &= 0xFE
++			WR_M (0x04A0, Local0)
++		}
++		WR_M (0x0617, 1)
++	}
++
++	Device (AC0)
++	{
++		Name (_HID, "ACPI0003")
++		Name (_PCL, Package () { \_SB })
++		Method (_STA, 0, NotSerialized)
++		{
++			Return (0x0F)
++		}
++		Method (_PSR, 0, NotSerialized)
++		{
++			Return (EPWS & 1)
++		}
++	}
++
++	Device (BAT0)
++	{
++		Name (_HID, EisaId ("PNP0C0A"))
++		Name (_UID, 0)
++		Name (_PCL, Package () { \_SB })
++
++		Name (PBIF, Package () {
++			1,          /* Power Unit: mA/mAh */
++			0xFFFFFFFF, /* Design Capacity */
++			0xFFFFFFFF, /* Last Full Charge Capacity */
++			1,          /* Rechargeable */
++			0xFFFFFFFF, /* Design Voltage */
++			0,          /* Design Capacity of Warning */
++			0,          /* Design Capacity of Low */
++			1,          /* Capacity Granularity 1 */
++			1,          /* Capacity Granularity 2 */
++			"AP16M5J",  /* Model Number */
++			"0001",     /* Serial Number */
++			"Li-Ion",   /* Battery Type */
++			"Acer"      /* OEM Info */
++		})
++
++		Name (PBST, Package () {
++			0,          /* Battery State */
++			0xFFFFFFFF, /* Present Rate */
++			0xFFFFFFFF, /* Remaining Capacity */
++			0xFFFFFFFF  /* Present Voltage */
++		})
++
++		Method (_STA, 0, NotSerialized)
++		{
++			If (EPWS & 0x02) {
++				Return (0x1F)
++			}
++			Return (0x0F)
++		}
++
++		Method (_BIF, 0, Serialized)
++		{
++			Local0 = B0DC
++			Local1 = B0FC
++			Local2 = B0DV
++			PBIF[1] = Local0
++			PBIF[2] = Local1
++			PBIF[4] = Local2
++			PBIF[5] = Local0 / 10
++			PBIF[6] = Local0 / 20
++			Return (PBIF)
++		}
++
++		Method (_BST, 0, Serialized)
++		{
++			Local0 = B0ST
++			Local1 = B0CC
++			Local2 = B0RC
++			Local3 = B0VL
++
++			If (Local0 & 0x0040) {
++				PBST[0] = 1
++			} ElseIf ((EPWS & 1) && !(Local0 & 0x0020)) {
++				PBST[0] = 2
++			} Else {
++				PBST[0] = 0
++			}
++
++			If (Local1 & 0x8000) {
++				Local1 = (0x10000 - Local1)
++			}
++			PBST[1] = Local1
++			PBST[2] = Local2
++			PBST[3] = Local3
++			Return (PBST)
++		}
++	}
++
++	Method (_Q81, 0, NotSerialized)
++	{
++		Notify (\_SB.LID0, 0x80)
++	}
++
++	Method (_QA0, 0, NotSerialized)
++	{
++		Notify (AC0, 0x80)
++		Notify (BAT0, 0x80)
++	}
++
++	Method (_QA1, 0, NotSerialized)
++	{
++		Notify (BAT0, 0x80)
++		Notify (BAT0, 0x81)
++		Notify (AC0, 0x80)
++	}
++
++	Method (_QA3, 0, NotSerialized)
++	{
++		Notify (BAT0, 0x80)
++	}
++
++	Method (_QA5, 0, NotSerialized)
++	{
++		Notify (BAT0, 0x80)
++	}
++}
++
++Scope (\_SB)
++{
++	Device (LID0)
++	{
++		Name (_HID, EisaId ("PNP0C0D"))
++		Method (_LID, 0, NotSerialized)
++		{
++			Local0 = \_SB.PCI0.LPCB.EC0.RP_N (0x04, 0x06)
++			If (Local0 == Ones) {
++				Return (1)
++			}
++			Return (Local0 & 1)
++		}
++	}
++}
+diff --git a/src/mainboard/acer/sf314_52/acpi/superio.asl b/src/mainboard/acer/sf314_52/acpi/superio.asl
+new file mode 100644
+index 0000000000..6a397b3149
+--- /dev/null
++++ b/src/mainboard/acer/sf314_52/acpi/superio.asl
+@@ -0,0 +1,2 @@
++/* SPDX-License-Identifier: GPL-2.0-only */
++/* Stub SuperIO ASL for initial UART/DDR4 bring-up. */
+diff --git a/src/mainboard/acer/sf314_52/board.fmd b/src/mainboard/acer/sf314_52/board.fmd
+new file mode 100644
+index 0000000000..1cbb1477ef
+--- /dev/null
++++ b/src/mainboard/acer/sf314_52/board.fmd
+@@ -0,0 +1,11 @@
++FLASH 8M {
++	SI_DESC@0x0 0x1000
++	SI_ME@0x1000 0x1ff000
++	SI_BIOS@0x200000 0x600000 {
++		EC@0x0 0x20000
++		SMMSTORE@0x20000 0x40000
++		RW_MRC_CACHE@0x100000 0x10000
++		FMAP@0x110000 0x1000
++		COREBOOT(CBFS)@0x111000 0x4ef000
++	}
++}
+diff --git a/src/mainboard/acer/sf314_52/board_info.txt b/src/mainboard/acer/sf314_52/board_info.txt
+new file mode 100644
+index 0000000000..5a7b187f9f
+--- /dev/null
++++ b/src/mainboard/acer/sf314_52/board_info.txt
+@@ -0,0 +1,7 @@
++Vendor name: Acer
++Board name: Swift 3 SF314-52 (Suntory_KL / Pegatron SU4EA)
++Category: laptop
++ROM protocol: SPI
++ROM socketed: n
++Flashrom support: y
++Release year: 2017
+diff --git a/src/mainboard/acer/sf314_52/bootblock.c b/src/mainboard/acer/sf314_52/bootblock.c
+new file mode 100644
+index 0000000000..3437a8662b
+--- /dev/null
++++ b/src/mainboard/acer/sf314_52/bootblock.c
+@@ -0,0 +1,15 @@
++/* SPDX-License-Identifier: GPL-2.0-only */
++
++#include <bootblock_common.h>
++#include <soc/gpio.h>
++
++static const struct pad_config early_gpio_table[] = {
++        /* LPSS UART0 (PCH_UATR0_DEBUG_RX / TX) */
++        PAD_CFG_NF(GPP_C8, NONE, DEEP, NF1),
++        PAD_CFG_NF(GPP_C9, NONE, DEEP, NF1),
++};
++
++void bootblock_mainboard_early_init(void)
++{
++        gpio_configure_pads(early_gpio_table, ARRAY_SIZE(early_gpio_table));
++}
+diff --git a/src/mainboard/acer/sf314_52/cfr.c b/src/mainboard/acer/sf314_52/cfr.c
+new file mode 100644
+index 0000000000..3afc4edf51
+--- /dev/null
++++ b/src/mainboard/acer/sf314_52/cfr.c
+@@ -0,0 +1,114 @@
++/* SPDX-License-Identifier: GPL-2.0-only */
++
++#include <boot/coreboot_tables.h>
++#include <drivers/option/cfr_frontend.h>
++
++static const struct sm_object vtd = SM_DECLARE_BOOL({
++	.opt_name	= "vtd",
++	.ui_name	= "Intel VT-d (IOMMU)",
++	.ui_helptext	= "Enable or disable Intel Virtualization Technology for Directed I/O.",
++	.default_value	= true,
++});
++
++static const struct sm_object vmx = SM_DECLARE_BOOL({
++	.opt_name	= "vmx",
++	.ui_name	= "Intel VT-x (VMX)",
++	.ui_helptext	= "Enable or disable Intel hardware virtualization extensions.",
++	.default_value	= true,
++});
++
++static const struct sm_object hyper_threading = SM_DECLARE_BOOL({
++	.opt_name	= "hyper_threading",
++	.ui_name	= "Hyper-Threading",
++	.ui_helptext	= "Enable or disable Intel Hyper-Threading Technology.",
++	.default_value	= true,
++});
++
++static const struct sm_object active_cores = SM_DECLARE_ENUM({
++	.opt_name	= "active_cores",
++	.ui_name	= "Active CPU Cores",
++	.ui_helptext	= "Number of active physical CPU cores.",
++	.default_value	= 0,
++	.values		= (const struct sm_enum_value[]) {
++		{ "All (4)",	0 },
++		{ "1 Core",	1 },
++		{ "2 Cores",	2 },
++		{ "3 Cores",	3 },
++		SM_ENUM_VALUE_END
++	},
++});
++
++static const struct sm_object igd_dvmt = SM_DECLARE_ENUM({
++	.opt_name	= "igd_dvmt",
++	.ui_name	= "IGD DVMT Pre-Allocated",
++	.ui_helptext	= "Graphics memory pre-allocated for the Intel UHD 620 IGD.",
++	.default_value	= 2,
++	.values		= (const struct sm_enum_value[]) {
++		{ "32 MB",	1 },
++		{ "64 MB",	2 },
++		{ "128 MB",	4 },
++		SM_ENUM_VALUE_END
++	},
++});
++
++static const struct sm_object wifi = SM_DECLARE_BOOL({
++	.opt_name	= "wifi",
++	.ui_name	= "Wireless LAN (Wi-Fi)",
++	.ui_helptext	= "Enable or disable the M.2 Intel 7265 Wi-Fi card.",
++	.default_value	= true,
++});
++
++static const struct sm_object bluetooth = SM_DECLARE_BOOL({
++	.opt_name	= "bluetooth",
++	.ui_name	= "Bluetooth",
++	.ui_helptext	= "Enable or disable the internal Bluetooth controller.",
++	.default_value	= true,
++});
++
++static const struct sm_object webcam = SM_DECLARE_BOOL({
++	.opt_name	= "webcam",
++	.ui_name	= "Integrated Webcam",
++	.ui_helptext	= "Enable or disable the built-in Chicony HD webcam.",
++	.default_value	= true,
++});
++
++static const struct sm_object fingerprint = SM_DECLARE_BOOL({
++	.opt_name	= "fingerprint",
++	.ui_name	= "Fingerprint Reader",
++	.ui_helptext	= "Enable or disable the EgisTec fingerprint sensor.",
++	.default_value	= true,
++});
++
++static struct sm_obj_form cpu_form = {
++	.ui_name	= "CPU & Virtualization",
++	.obj_list	= (const struct sm_object *[]) {
++		&vtd,
++		&vmx,
++		&hyper_threading,
++		&active_cores,
++		NULL
++	},
++};
++
++static struct sm_obj_form devices_form = {
++	.ui_name	= "Graphics & Devices",
++	.obj_list	= (const struct sm_object *[]) {
++		&igd_dvmt,
++		&wifi,
++		&bluetooth,
++		&webcam,
++		&fingerprint,
++		NULL
++	},
++};
++
++static struct sm_obj_form *sm_root[] = {
++	&cpu_form,
++	&devices_form,
++	NULL
++};
++
++void mb_cfr_setup_menu(struct lb_cfr *cfr_root)
++{
++	cfr_write_setup_menu(cfr_root, sm_root);
++}
+diff --git a/src/mainboard/acer/sf314_52/devicetree.cb b/src/mainboard/acer/sf314_52/devicetree.cb
+new file mode 100644
+index 0000000000..c06fd54932
+--- /dev/null
++++ b/src/mainboard/acer/sf314_52/devicetree.cb
+@@ -0,0 +1,85 @@
++chip soc/intel/skylake
++
++	# Keep LPSS UART0 untouched by FSP-S so serial console survives ramstage
++	register "SerialIoDevMode" = "{
++		[PchSerialIoIndexI2C0]  = PchSerialIoPci,
++		[PchSerialIoIndexI2C1]  = PchSerialIoPci,
++		[PchSerialIoIndexUart0] = PchSerialIoSkipInit,
++	}"
++
++	# LPC generic I/O decode windows from stock 00:1f.0 (IT8987E at 0x25e/0x25c)
++	register "gen1_dec" = "0x001c0251"
++	register "gen2_dec" = "0x000c1641"
++	register "gen3_dec" = "0x000c0681"
++	register "gen4_dec" = "0x000c06a1"
++
++	# PCIe root ports (SU4EA p.23/24): RP5=SSD1(ClkReq1), RP9=WLAN(ClkReq4), RP11=SSD2(ClkReq2)
++	register "PcieRpClkReqSupport[4]" = "1"
++	register "PcieRpClkReqNumber[4]" = "1"
++
++	register "PcieRpClkReqSupport[8]" = "1"
++	register "PcieRpClkReqNumber[8]" = "4"
++
++	register "PcieRpClkReqSupport[10]" = "1"
++	register "PcieRpClkReqNumber[10]" = "2"
++
++	# SATA AHCI (M.2 SSD1/SSD2)
++	register "SataMode" = "0"
++	register "SataPortsEnable[1]" = "1"
++	register "SataPortsEnable[2]" = "1"
++
++	# GPE0 routing: DW2 = GPP_E so GPP_E16 (EC SCI) -> _GPE 0x50
++	register "gpe0_dw0" = "GPP_C"
++	register "gpe0_dw1" = "GPP_D"
++	register "gpe0_dw2" = "GPP_E"
++
++	# USB2 ports 1..10 and USB3 ports 1..4
++	register "usb2_ports[0]" = "USB2_PORT_MID(OC_SKIP)"
++	register "usb2_ports[1]" = "USB2_PORT_MID(OC_SKIP)"
++	register "usb2_ports[2]" = "USB2_PORT_MID(OC_SKIP)"
++	register "usb2_ports[3]" = "USB2_PORT_MID(OC_SKIP)"
++	register "usb2_ports[4]" = "USB2_PORT_MID(OC_SKIP)"
++	register "usb2_ports[5]" = "USB2_PORT_MID(OC_SKIP)"
++	register "usb2_ports[6]" = "USB2_PORT_MID(OC_SKIP)"
++	register "usb2_ports[7]" = "USB2_PORT_MID(OC_SKIP)"
++	register "usb2_ports[8]" = "USB2_PORT_MID(OC_SKIP)"
++	register "usb2_ports[9]" = "USB2_PORT_MID(OC_SKIP)"
++
++	register "usb3_ports[0]" = "USB3_PORT_DEFAULT(OC_SKIP)"
++	register "usb3_ports[1]" = "USB3_PORT_DEFAULT(OC_SKIP)"
++	register "usb3_ports[2]" = "USB3_PORT_DEFAULT(OC_SKIP)"
++	register "usb3_ports[3]" = "USB3_PORT_DEFAULT(OC_SKIP)"
++
++	device domain 0 on
++		subsystemid 0x1025 0x118c inherit
++
++		device pci 00.0 on  end # Host Bridge
++		device pci 02.0 on  end # Integrated Graphics Device
++		device pci 14.0 on  end # USB xHCI
++		device pci 14.2 on  end # Thermal Subsystem
++		device pci 15.0 on  end # I2C #0
++		device pci 15.1 on # I2C #1
++			chip drivers/i2c/hid
++				register "generic.hid" = ""SYNA7DB5""
++				register "generic.desc" = ""Synaptics Touchpad""
++				register "generic.irq_gpio" = "ACPI_GPIO_IRQ_LEVEL_LOW(GPP_D13)"
++				register "generic.probed" = "1"
++				register "hid_desc_reg_offset" = "0x20"
++				device i2c 2c on end
++			end
++		end
++		device pci 16.0 on  end # MEI #1
++		device pci 17.0 on  end # SATA
++		device pci 1c.4 on  end # PCIe RP #5 (M.2 SSD1)
++		device pci 1d.0 on  end # PCIe RP #9 (WLAN 7265)
++		device pci 1d.2 on  end # PCIe RP #11 (M.2 SSD2)
++		device pci 1e.0 on  end # LPSS UART0 (Debug Console)
++		device pci 1f.0 on  end # LPC Bridge (IT8987E)
++		device pci 1f.2 on  end # PMC
++		device pci 1f.3 on  end # HD Audio (ALC255)
++		device pci 1f.4 on  end # SMBus
++		chip drivers/crb
++			device mmio 0xfed40000 on end
++		end
++	end
++end
+diff --git a/src/mainboard/acer/sf314_52/dsdt.asl b/src/mainboard/acer/sf314_52/dsdt.asl
+new file mode 100644
+index 0000000000..0dd0eaade4
+--- /dev/null
++++ b/src/mainboard/acer/sf314_52/dsdt.asl
+@@ -0,0 +1,28 @@
++/* SPDX-License-Identifier: GPL-2.0-only */
++
++#include <acpi/acpi.h>
++
++DefinitionBlock (
++	"dsdt.aml",
++	"DSDT",
++	ACPI_DSDT_REV_2,
++	OEM_ID,
++	ACPI_TABLE_CREATOR,
++	0x20170220
++)
++{
++	#include <acpi/dsdt_top.asl>
++	#include <soc/intel/common/block/acpi/acpi/platform.asl>
++	#include <soc/intel/common/block/acpi/acpi/globalnvs.asl>
++	#include <cpu/intel/common/acpi/cpu.asl>
++
++	Scope (\_SB) {
++		Device (PCI0)
++		{
++			#include <soc/intel/skylake/acpi/systemagent.asl>
++			#include <soc/intel/skylake/acpi/pch.asl>
++		}
++	}
++
++	#include <southbridge/intel/common/acpi/sleepstates.asl>
++}
+diff --git a/src/mainboard/acer/sf314_52/gpio.h b/src/mainboard/acer/sf314_52/gpio.h
+new file mode 100644
+index 0000000000..1d11b8ba00
+--- /dev/null
++++ b/src/mainboard/acer/sf314_52/gpio.h
+@@ -0,0 +1,199 @@
++/* SPDX-License-Identifier: GPL-2.0-only */
++
++#ifndef CFG_GPIO_H
++#define CFG_GPIO_H
++
++#include <gpio.h>
++
++/* Pad configuration was generated automatically using intelp2m Unknown */
++static const struct pad_config gpio_table[] = {
++	/* ------- GPIO Community 0 ------- */
++
++	/* ------- GPIO Group GPP_A ------- */
++	_PAD_CFG_STRUCT(GPP_A0, PAD_FUNC(NF1) | PAD_RESET(PLTRST) | PAD_TRIG(OFF) | (1 << 1), 0),	/* RCIN# */
++	_PAD_CFG_STRUCT(GPP_A1, PAD_FUNC(NF1) | PAD_RESET(PLTRST) | PAD_TRIG(OFF) | (1 << 1), 0),	/* LAD0 */
++	_PAD_CFG_STRUCT(GPP_A2, PAD_FUNC(NF1) | PAD_RESET(PLTRST) | PAD_TRIG(OFF) | (1 << 1), 0),	/* LAD1 */
++	_PAD_CFG_STRUCT(GPP_A3, PAD_FUNC(NF1) | PAD_RESET(PLTRST) | PAD_TRIG(OFF) | (1 << 1), 0),	/* LAD2 */
++	_PAD_CFG_STRUCT(GPP_A4, PAD_FUNC(NF1) | PAD_RESET(PLTRST) | PAD_TRIG(OFF) | (1 << 1), 0),	/* LAD3 */
++	_PAD_CFG_STRUCT(GPP_A5, PAD_FUNC(NF1) | PAD_RESET(PLTRST) | PAD_TRIG(OFF), 0),	/* LFRAME# */
++	_PAD_CFG_STRUCT(GPP_A6, PAD_FUNC(NF1) | PAD_RESET(PLTRST) | PAD_TRIG(OFF) | (1 << 1), 0),	/* SERIRQ */
++	_PAD_CFG_STRUCT(GPP_A7, PAD_FUNC(GPIO) | PAD_RESET(PLTRST) | PAD_TRIG(OFF) | PAD_BUF(TX_DISABLE) | (1 << 1), 0),	/* GPIO */
++	_PAD_CFG_STRUCT(GPP_A8, PAD_FUNC(NF1) | PAD_RESET(PLTRST) | PAD_TRIG(OFF) | (1 << 1), 0),	/* CLKRUN# */
++	_PAD_CFG_STRUCT(GPP_A9, PAD_FUNC(NF1) | PAD_RESET(PLTRST) | PAD_TRIG(OFF), 0),	/* CLKOUT_LPC0 */
++	_PAD_CFG_STRUCT(GPP_A10, PAD_FUNC(NF1) | PAD_RESET(PLTRST) | PAD_TRIG(OFF), 0),	/* CLKOUT_LPC1 */
++	_PAD_CFG_STRUCT(GPP_A11, PAD_FUNC(GPIO) | PAD_RESET(PLTRST) | PAD_TRIG(OFF) | PAD_BUF(TX_DISABLE) | (1 << 1), 0),	/* GPIO */
++	_PAD_CFG_STRUCT(GPP_A12, PAD_FUNC(GPIO) | PAD_RESET(PLTRST) | PAD_TRIG(OFF) | PAD_BUF(TX_RX_DISABLE), 0),	/* GPIO */
++	_PAD_CFG_STRUCT(GPP_A13, PAD_FUNC(NF1) | PAD_RESET(PLTRST) | PAD_TRIG(OFF), 0),	/* SUSWARN#/SUSPWRDNACK */
++	_PAD_CFG_STRUCT(GPP_A14, PAD_FUNC(NF1) | PAD_RESET(PLTRST) | PAD_TRIG(OFF), 0),	/* SUS_STAT# */
++	_PAD_CFG_STRUCT(GPP_A15, PAD_FUNC(NF1) | PAD_RESET(PLTRST) | PAD_TRIG(OFF), 0),	/* SUS_ACK# */
++	_PAD_CFG_STRUCT(GPP_A16, PAD_FUNC(GPIO) | PAD_RESET(PLTRST) | PAD_TRIG(OFF) | PAD_BUF(TX_DISABLE) | (1 << 1), 0),	/* GPIO */
++	_PAD_CFG_STRUCT(GPP_A17, PAD_FUNC(GPIO) | PAD_RESET(PLTRST) | PAD_TRIG(OFF) | PAD_BUF(TX_DISABLE) | (1 << 1), 0),	/* GPIO */
++	_PAD_CFG_STRUCT(GPP_A18, PAD_FUNC(GPIO) | PAD_RESET(PLTRST) | PAD_TRIG(OFF) | PAD_BUF(TX_DISABLE) | (1 << 1), 0),	/* GPIO */
++	_PAD_CFG_STRUCT(GPP_A19, PAD_FUNC(GPIO) | PAD_RESET(PLTRST) | PAD_TRIG(OFF) | PAD_BUF(TX_DISABLE) | (1 << 1), 0),	/* GPIO */
++	_PAD_CFG_STRUCT(GPP_A20, PAD_FUNC(GPIO) | PAD_RESET(PLTRST) | PAD_TRIG(OFF) | PAD_BUF(TX_DISABLE) | (1 << 1), 0),	/* GPIO */
++	_PAD_CFG_STRUCT(GPP_A21, PAD_FUNC(GPIO) | PAD_RESET(PLTRST) | PAD_TRIG(OFF) | PAD_BUF(TX_DISABLE) | (1 << 1), 0),	/* GPIO */
++	_PAD_CFG_STRUCT(GPP_A22, PAD_FUNC(GPIO) | PAD_RESET(PLTRST) | PAD_TRIG(OFF) | PAD_BUF(TX_DISABLE) | (1 << 1), 0),	/* GPIO */
++	_PAD_CFG_STRUCT(GPP_A23, PAD_FUNC(GPIO) | PAD_RESET(PLTRST) | PAD_TRIG(OFF) | PAD_BUF(TX_DISABLE) | (1 << 1), 0),	/* GPIO */
++
++	/* ------- GPIO Group GPP_B ------- */
++	_PAD_CFG_STRUCT(GPP_B0, PAD_FUNC(NF1) | PAD_RESET(PLTRST) | PAD_TRIG(OFF), 0),	/* CORE_VID0 */
++	_PAD_CFG_STRUCT(GPP_B1, PAD_FUNC(NF1) | PAD_RESET(PLTRST) | PAD_TRIG(OFF), 0),	/* CORE_VID1 */
++	PAD_CFG_GPI_TRIG_OWN(GPP_B2, NONE, PLTRST, OFF, ACPI),	/* GPIO */
++	PAD_CFG_GPI_TRIG_OWN(GPP_B3, NONE, PLTRST, OFF, ACPI),	/* GPIO */
++	_PAD_CFG_STRUCT(GPP_B4, PAD_FUNC(GPIO) | PAD_RESET(PLTRST) | PAD_TRIG(OFF) | PAD_BUF(TX_DISABLE) | (1 << 1), 0),	/* GPIO */
++	_PAD_CFG_STRUCT(GPP_B5, PAD_FUNC(GPIO) | PAD_RESET(PLTRST) | PAD_TRIG(OFF) | PAD_BUF(TX_DISABLE) | (1 << 1), 0),	/* GPIO */
++	_PAD_CFG_STRUCT(GPP_B6, PAD_FUNC(NF1) | PAD_RESET(DEEP) | PAD_TRIG(OFF) | PAD_BUF(TX_RX_DISABLE) | (1 << 1), 0),	/* SRCCLKREQ1# */
++	_PAD_CFG_STRUCT(GPP_B7, PAD_FUNC(NF1) | PAD_RESET(DEEP) | PAD_TRIG(OFF) | PAD_BUF(TX_RX_DISABLE) | (1 << 1), 0),	/* SRCCLKREQ2# */
++	_PAD_CFG_STRUCT(GPP_B8, PAD_FUNC(NF1) | PAD_RESET(DEEP) | PAD_TRIG(OFF) | PAD_BUF(TX_RX_DISABLE) | (1 << 1), 0),	/* SRCCLKREQ3# */
++	_PAD_CFG_STRUCT(GPP_B9, PAD_FUNC(NF1) | PAD_RESET(DEEP) | PAD_TRIG(OFF) | PAD_BUF(TX_RX_DISABLE) | (1 << 1), 0),	/* SRCCLKREQ4# */
++	_PAD_CFG_STRUCT(GPP_B10, PAD_FUNC(GPIO) | PAD_RESET(PLTRST) | PAD_TRIG(OFF) | PAD_BUF(TX_DISABLE) | (1 << 1), 0),	/* GPIO */
++	_PAD_CFG_STRUCT(GPP_B11, PAD_FUNC(NF1) | PAD_RESET(PLTRST) | PAD_TRIG(OFF), 0),	/* EXT_PWR_GATE# */
++	_PAD_CFG_STRUCT(GPP_B12, PAD_FUNC(NF1) | PAD_RESET(PLTRST) | PAD_TRIG(OFF), 0),	/* SLP_S0# */
++	_PAD_CFG_STRUCT(GPP_B13, PAD_FUNC(NF1) | PAD_RESET(PLTRST) | PAD_TRIG(OFF), 0),	/* PLTRST# */
++	_PAD_CFG_STRUCT(GPP_B14, PAD_FUNC(NF1) | PAD_RESET(PLTRST) | PAD_TRIG(OFF), 0),	/* SPKR */
++	PAD_CFG_GPI_TRIG_OWN(GPP_B15, NONE, PLTRST, OFF, ACPI),	/* GPIO */
++	PAD_CFG_GPI_TRIG_OWN(GPP_B16, NONE, PLTRST, OFF, ACPI),	/* GPIO */
++	PAD_CFG_GPI_TRIG_OWN(GPP_B17, NONE, PLTRST, OFF, ACPI),	/* GPIO */
++	PAD_CFG_GPI_TRIG_OWN(GPP_B18, DN_20K, PLTRST, OFF, ACPI),	/* GPIO */
++	_PAD_CFG_STRUCT(GPP_B19, PAD_FUNC(GPIO) | PAD_RESET(PLTRST) | PAD_TRIG(OFF) | PAD_BUF(TX_DISABLE) | (1 << 1), 0),	/* GPIO */
++	_PAD_CFG_STRUCT(GPP_B20, PAD_FUNC(GPIO) | PAD_RESET(PLTRST) | PAD_TRIG(OFF) | PAD_BUF(TX_DISABLE) | (1 << 1), 0),	/* GPIO */
++	_PAD_CFG_STRUCT(GPP_B21, PAD_FUNC(GPIO) | PAD_RESET(PLTRST) | PAD_TRIG(OFF) | PAD_BUF(TX_DISABLE) | (1 << 1), 0),	/* GPIO */
++	PAD_CFG_GPI_TRIG_OWN(GPP_B22, DN_20K, PLTRST, OFF, ACPI),	/* GPIO */
++	_PAD_CFG_STRUCT(GPP_B23, PAD_FUNC(NF1) | PAD_RESET(PLTRST) | PAD_TRIG(OFF) | (1 << 1), PAD_PULL(UP_5K)),	/* SML1ALERT# */
++
++	/* ------- GPIO Community 1 ------- */
++
++	/* ------- GPIO Group GPP_C ------- */
++	_PAD_CFG_STRUCT(GPP_C0, PAD_FUNC(NF1) | PAD_RESET(PLTRST) | PAD_TRIG(OFF) | (1 << 1), PAD_PULL(UP_5K)),	/* SMBCLK */
++	_PAD_CFG_STRUCT(GPP_C1, PAD_FUNC(NF1) | PAD_RESET(PLTRST) | PAD_TRIG(OFF) | (1 << 1), PAD_PULL(UP_5K)),	/* SMBDATA */
++	_PAD_CFG_STRUCT(GPP_C2, PAD_FUNC(NF1) | PAD_RESET(PLTRST) | PAD_TRIG(OFF) | (1 << 1), PAD_PULL(UP_5K)),	/* SMBALERT# */
++	_PAD_CFG_STRUCT(GPP_C3, PAD_FUNC(NF1) | PAD_RESET(PLTRST) | PAD_TRIG(OFF) | (1 << 1), PAD_PULL(UP_5K)),	/* SML0CLK */
++	_PAD_CFG_STRUCT(GPP_C4, PAD_FUNC(NF1) | PAD_RESET(PLTRST) | PAD_TRIG(OFF) | (1 << 1), PAD_PULL(UP_5K)),	/* SML0DATA */
++	_PAD_CFG_STRUCT(GPP_C5, PAD_FUNC(NF1) | PAD_RESET(PLTRST) | PAD_TRIG(OFF) | (1 << 1), PAD_PULL(UP_5K)),	/* SML0ALERT# */
++	_PAD_CFG_STRUCT(GPP_C6, PAD_FUNC(NF1) | PAD_RESET(PLTRST) | PAD_TRIG(OFF) | (1 << 1), 0),	/* SML1CLK */
++	_PAD_CFG_STRUCT(GPP_C7, PAD_FUNC(NF1) | PAD_RESET(PLTRST) | PAD_TRIG(OFF) | (1 << 1), 0),	/* SML1DATA */
++	PAD_CFG_NF(GPP_C8, NONE, DEEP, NF1),	/* UART0_RXD */
++	PAD_CFG_NF(GPP_C9, NONE, DEEP, NF1),	/* UART0_TXD */
++	_PAD_CFG_STRUCT(GPP_C10, PAD_FUNC(GPIO) | PAD_RESET(PLTRST) | PAD_TRIG(OFF) | PAD_BUF(TX_DISABLE) | (1 << 1), 0),	/* GPIO */
++	_PAD_CFG_STRUCT(GPP_C11, PAD_FUNC(GPIO) | PAD_RESET(PLTRST) | PAD_TRIG(OFF) | PAD_BUF(TX_DISABLE) | (1 << 1), 0),	/* GPIO */
++	PAD_CFG_GPO(GPP_C12, 1, PLTRST),	/* GPIO */
++	_PAD_CFG_STRUCT(GPP_C13, PAD_FUNC(GPIO) | PAD_RESET(PLTRST) | PAD_TRIG(OFF) | PAD_BUF(TX_DISABLE) | (1 << 1), 0),	/* GPIO */
++	_PAD_CFG_STRUCT(GPP_C14, PAD_FUNC(GPIO) | PAD_RESET(PLTRST) | PAD_TRIG(OFF) | PAD_BUF(TX_DISABLE) | (1 << 1), 0),	/* GPIO */
++	PAD_CFG_GPI_TRIG_OWN(GPP_C15, NONE, PLTRST, OFF, ACPI),	/* GPIO */
++	_PAD_CFG_STRUCT(GPP_C16, PAD_FUNC(NF1) | PAD_RESET(PLTRST) | PAD_TRIG(OFF) | PAD_BUF(TX_DISABLE), 0),	/* I2C0_SDA */
++	_PAD_CFG_STRUCT(GPP_C17, PAD_FUNC(NF1) | PAD_RESET(PLTRST) | PAD_TRIG(OFF) | PAD_BUF(TX_DISABLE), 0),	/* I2C0_SCL */
++	_PAD_CFG_STRUCT(GPP_C18, PAD_FUNC(NF1) | PAD_RESET(PLTRST) | PAD_TRIG(OFF) | (1 << 1), 0),	/* I2C1_SDA */
++	_PAD_CFG_STRUCT(GPP_C19, PAD_FUNC(NF1) | PAD_RESET(PLTRST) | PAD_TRIG(OFF) | (1 << 1), 0),	/* I2C1_SCL */
++	PAD_CFG_GPO(GPP_C20, 1, PLTRST),	/* GPIO */
++	PAD_CFG_GPO(GPP_C21, 1, PLTRST),	/* GPIO */
++	_PAD_CFG_STRUCT(GPP_C22, PAD_FUNC(GPIO) | PAD_RESET(PLTRST) | PAD_TRIG(EDGE_SINGLE) | PAD_IRQ_ROUTE(SMI) | PAD_BUF(TX_DISABLE) | (1 << 1), 0),	/* GPIO */
++	_PAD_CFG_STRUCT(GPP_C23, PAD_FUNC(GPIO) | PAD_RESET(PLTRST) | PAD_TRIG(OFF) | PAD_BUF(TX_DISABLE) | (1 << 1), 0),	/* GPIO */
++
++	/* ------- GPIO Group GPP_D ------- */
++	_PAD_CFG_STRUCT(GPP_D0, PAD_FUNC(GPIO) | PAD_RESET(PLTRST) | PAD_TRIG(OFF) | PAD_BUF(TX_DISABLE) | (1 << 1), 0),	/* GPIO */
++	_PAD_CFG_STRUCT(GPP_D1, PAD_FUNC(GPIO) | PAD_RESET(PLTRST) | PAD_TRIG(OFF) | PAD_BUF(TX_DISABLE) | (1 << 1), 0),	/* GPIO */
++	_PAD_CFG_STRUCT(GPP_D2, PAD_FUNC(GPIO) | PAD_RESET(PLTRST) | PAD_TRIG(OFF) | PAD_BUF(TX_DISABLE) | (1 << 1), 0),	/* GPIO */
++	_PAD_CFG_STRUCT(GPP_D3, PAD_FUNC(GPIO) | PAD_RESET(PLTRST) | PAD_TRIG(OFF) | PAD_BUF(TX_DISABLE) | (1 << 1), 0),	/* GPIO */
++	_PAD_CFG_STRUCT(GPP_D4, PAD_FUNC(GPIO) | PAD_RESET(PLTRST) | PAD_TRIG(OFF) | PAD_BUF(TX_DISABLE) | (1 << 1), 0),	/* GPIO */
++	PAD_CFG_GPI_TRIG_OWN(GPP_D5, NONE, PLTRST, OFF, ACPI),	/* GPIO */
++	PAD_CFG_GPI_TRIG_OWN(GPP_D6, NONE, PLTRST, OFF, ACPI),	/* GPIO */
++	_PAD_CFG_STRUCT(GPP_D7, PAD_FUNC(GPIO) | PAD_RESET(PLTRST) | PAD_TRIG(OFF) | PAD_BUF(TX_DISABLE) | (1 << 1), 0),	/* GPIO */
++	PAD_CFG_GPI_TRIG_OWN(GPP_D8, NONE, PLTRST, OFF, ACPI),	/* GPIO */
++	PAD_CFG_GPO(GPP_D9, 1, PLTRST),	/* GPIO */
++	PAD_CFG_GPO(GPP_D10, 1, PLTRST),	/* GPIO */
++	_PAD_CFG_STRUCT(GPP_D11, PAD_FUNC(GPIO) | PAD_RESET(PLTRST) | PAD_TRIG(OFF) | PAD_BUF(TX_DISABLE) | (1 << 1), 0),	/* GPIO */
++	PAD_CFG_GPO(GPP_D12, 1, PLTRST),	/* GPIO */
++        PAD_CFG_GPI_INT(GPP_D13, NONE, PLTRST, LEVEL), /* TP_IRQ# */
++	PAD_CFG_GPI_TRIG_OWN(GPP_D14, NONE, PLTRST, OFF, ACPI),	/* GPIO */
++	_PAD_CFG_STRUCT(GPP_D15, PAD_FUNC(GPIO) | PAD_RESET(PLTRST) | PAD_TRIG(OFF) | PAD_BUF(TX_DISABLE) | (1 << 1), 0),	/* GPIO */
++	_PAD_CFG_STRUCT(GPP_D16, PAD_FUNC(GPIO) | PAD_RESET(PLTRST) | PAD_TRIG(OFF) | PAD_BUF(TX_DISABLE) | (1 << 1), 0),	/* GPIO */
++	PAD_CFG_GPI_TRIG_OWN(GPP_D17, NONE, PLTRST, OFF, ACPI),	/* GPIO */
++	PAD_CFG_GPI_TRIG_OWN(GPP_D18, NONE, PLTRST, OFF, ACPI),	/* GPIO */
++	PAD_CFG_GPI_TRIG_OWN(GPP_D19, NONE, PLTRST, OFF, ACPI),	/* GPIO */
++	PAD_CFG_GPI_TRIG_OWN(GPP_D20, NONE, PLTRST, OFF, ACPI),	/* GPIO */
++	PAD_CFG_GPI_TRIG_OWN(GPP_D21, NONE, PLTRST, OFF, ACPI),	/* GPIO */
++	PAD_CFG_GPI_TRIG_OWN(GPP_D22, NONE, PLTRST, OFF, ACPI),	/* GPIO */
++	PAD_CFG_GPI_TRIG_OWN(GPP_D23, NONE, PLTRST, OFF, ACPI),	/* GPIO */
++
++	/* ------- GPIO Group GPP_E ------- */
++	PAD_CFG_GPI_TRIG_OWN(GPP_E0, NONE, PLTRST, OFF, ACPI),	/* GPIO */
++	_PAD_CFG_STRUCT(GPP_E1, PAD_FUNC(NF1) | PAD_RESET(PLTRST) | PAD_TRIG(OFF) | (1 << 1), 0),	/* SATAXPCIE1 */
++	_PAD_CFG_STRUCT(GPP_E2, PAD_FUNC(NF1) | PAD_RESET(PLTRST) | PAD_TRIG(OFF), PAD_PULL(DN_20K)),	/* SATAXPCIE2 */
++	PAD_CFG_GPI_TRIG_OWN(GPP_E3, NONE, PLTRST, OFF, ACPI),	/* GPIO */
++	_PAD_CFG_STRUCT(GPP_E4, PAD_FUNC(GPIO) | PAD_RESET(PLTRST) | PAD_TRIG(OFF) | PAD_BUF(TX_DISABLE) | (1 << 1), 0),	/* GPIO */
++	_PAD_CFG_STRUCT(GPP_E5, PAD_FUNC(NF1) | PAD_RESET(RSMRST) | PAD_TRIG(OFF), 0),	/* SATA_DEVSLP1 */
++	_PAD_CFG_STRUCT(GPP_E6, PAD_FUNC(NF1) | PAD_RESET(RSMRST) | PAD_TRIG(OFF), 0),	/* SATA_DEVSLP2 */
++	PAD_CFG_GPI_TRIG_OWN(GPP_E7, NONE, PLTRST, OFF, ACPI),	/* GPIO */
++	PAD_CFG_GPI_TRIG_OWN(GPP_E8, NONE, PLTRST, OFF, ACPI),	/* GPIO */
++	_PAD_CFG_STRUCT(GPP_E9, PAD_FUNC(NF1) | PAD_RESET(PLTRST) | PAD_TRIG(OFF) | (1 << 1), 0),	/* USB2_OC0# */
++	_PAD_CFG_STRUCT(GPP_E10, PAD_FUNC(NF1) | PAD_RESET(PLTRST) | PAD_TRIG(OFF) | (1 << 1), 0),	/* USB2_OC1# */
++	_PAD_CFG_STRUCT(GPP_E11, PAD_FUNC(NF1) | PAD_RESET(PLTRST) | PAD_TRIG(OFF) | (1 << 1), 0),	/* USB2_OC2# */
++	_PAD_CFG_STRUCT(GPP_E12, PAD_FUNC(NF1) | PAD_RESET(PLTRST) | PAD_TRIG(OFF) | (1 << 1), 0),	/* USB2_OC3# */
++	_PAD_CFG_STRUCT(GPP_E13, PAD_FUNC(NF1) | PAD_RESET(PLTRST) | PAD_TRIG(OFF), 0),	/* DDPB_HPD0 */
++	_PAD_CFG_STRUCT(GPP_E14, PAD_FUNC(GPIO) | PAD_RESET(PLTRST) | PAD_TRIG(OFF) | PAD_BUF(TX_DISABLE) | (1 << 1), 0),	/* GPIO */
++	_PAD_CFG_STRUCT(GPP_E15, PAD_FUNC(GPIO) | PAD_RESET(PLTRST) | PAD_TRIG(EDGE_SINGLE) | PAD_IRQ_ROUTE(SMI) | PAD_RX_POL(INVERT) | PAD_BUF(TX_DISABLE) | (1 << 1), 0),	/* GPIO */
++	_PAD_CFG_STRUCT(GPP_E16, PAD_FUNC(GPIO) | PAD_RESET(PLTRST) | PAD_TRIG(EDGE_SINGLE) | PAD_IRQ_ROUTE(SCI) | PAD_RX_POL(INVERT) | PAD_BUF(TX_DISABLE) | (1 << 1), 0),	/* GPIO */
++	_PAD_CFG_STRUCT(GPP_E17, PAD_FUNC(NF1) | PAD_RESET(PLTRST) | PAD_TRIG(OFF) | (1 << 1), 0),	/* EDP_HPD */
++	_PAD_CFG_STRUCT(GPP_E18, PAD_FUNC(NF1) | PAD_RESET(PLTRST) | PAD_TRIG(OFF) | (1 << 1), 0),	/* DDPB_CTRLCLK */
++	_PAD_CFG_STRUCT(GPP_E19, PAD_FUNC(NF1) | PAD_RESET(PLTRST) | PAD_TRIG(OFF) | (1 << 1), 0),	/* DDPB_CTRLDATA */
++	_PAD_CFG_STRUCT(GPP_E20, PAD_FUNC(GPIO) | PAD_RESET(PLTRST) | PAD_TRIG(OFF) | PAD_BUF(TX_DISABLE) | (1 << 1), 0),	/* GPIO */
++	PAD_CFG_GPI_TRIG_OWN(GPP_E21, NONE, PLTRST, OFF, ACPI),	/* GPIO */
++	PAD_CFG_GPI_TRIG_OWN(GPP_E22, NONE, PLTRST, OFF, ACPI),	/* GPIO */
++	PAD_CFG_GPI_TRIG_OWN(GPP_E23, NONE, PLTRST, OFF, ACPI),	/* GPIO */
++
++	/* ------- GPIO Community 2 ------- */
++
++	/* -------- GPIO Group GPD -------- */
++	_PAD_CFG_STRUCT(GPD0, PAD_FUNC(NF1) | PAD_RESET(DEEP) | PAD_TRIG(OFF) | (1 << 1), 0),	/* BATLOW# */
++	_PAD_CFG_STRUCT(GPD1, PAD_FUNC(NF1) | PAD_RESET(DEEP) | PAD_TRIG(OFF) | (1 << 1), 0),	/* ACPRESENT */
++	_PAD_CFG_STRUCT(GPD2, PAD_FUNC(GPIO) | PAD_RESET(DEEP) | PAD_TRIG(OFF) | PAD_BUF(TX_DISABLE) | (1 << 1), 0),	/* GPIO */
++	_PAD_CFG_STRUCT(GPD3, PAD_FUNC(NF1) | PAD_RESET(DEEP) | PAD_TRIG(OFF) | (1 << 1), PAD_PULL(UP_1K)),	/* PWRBTN# */
++	_PAD_CFG_STRUCT(GPD4, PAD_FUNC(NF1) | PAD_RESET(DEEP) | PAD_TRIG(OFF), 0),	/* SLP_S3# */
++	_PAD_CFG_STRUCT(GPD5, PAD_FUNC(NF1) | PAD_RESET(DEEP) | PAD_TRIG(OFF), 0),	/* SLP_S4# */
++	PAD_CFG_GPI_TRIG_OWN(GPD6, NONE, DEEP, OFF, ACPI),	/* GPIO */
++	_PAD_CFG_STRUCT(GPD7, PAD_FUNC(GPIO) | PAD_RESET(DEEP) | PAD_TRIG(OFF) | PAD_BUF(TX_DISABLE) | (1 << 1) | 1, 0),	/* GPIO */
++	_PAD_CFG_STRUCT(GPD8, PAD_FUNC(NF1) | PAD_RESET(DEEP) | PAD_TRIG(OFF), 0),	/* SUSCLK */
++	_PAD_CFG_STRUCT(GPD9, PAD_FUNC(GPIO) | PAD_RESET(DEEP) | PAD_TRIG(OFF) | PAD_BUF(TX_DISABLE) | (1 << 1), 0),	/* GPIO */
++	_PAD_CFG_STRUCT(GPD10, PAD_FUNC(NF1) | PAD_RESET(DEEP) | PAD_TRIG(OFF) | PAD_BUF(TX_DISABLE), 0),	/* SLP_S5# */
++	_PAD_CFG_STRUCT(GPD11, PAD_FUNC(GPIO) | PAD_RESET(DEEP) | PAD_TRIG(OFF) | PAD_BUF(TX_DISABLE) | (1 << 1), 0),	/* GPIO */
++
++	/* ------- GPIO Community 3 ------- */
++
++	/* ------- GPIO Group GPP_F ------- */
++	PAD_CFG_GPI_TRIG_OWN(GPP_F0, NONE, PLTRST, OFF, ACPI),	/* GPIO */
++	PAD_CFG_GPI_TRIG_OWN(GPP_F1, NONE, PLTRST, OFF, ACPI),	/* GPIO */
++	PAD_CFG_GPI_TRIG_OWN(GPP_F2, NONE, PLTRST, OFF, ACPI),	/* GPIO */
++	PAD_CFG_GPI_TRIG_OWN(GPP_F3, NONE, PLTRST, OFF, ACPI),	/* GPIO */
++	PAD_CFG_GPI_TRIG_OWN(GPP_F4, NONE, PLTRST, OFF, ACPI),	/* GPIO */
++	PAD_CFG_GPI_TRIG_OWN(GPP_F5, NONE, PLTRST, OFF, ACPI),	/* GPIO */
++	PAD_CFG_GPI_TRIG_OWN(GPP_F6, NONE, PLTRST, OFF, ACPI),	/* GPIO */
++	PAD_CFG_GPI_TRIG_OWN(GPP_F7, NONE, PLTRST, OFF, ACPI),	/* GPIO */
++	PAD_CFG_GPI_TRIG_OWN(GPP_F8, NONE, PLTRST, OFF, ACPI),	/* GPIO */
++	PAD_CFG_GPI_TRIG_OWN(GPP_F9, NONE, PLTRST, OFF, ACPI),	/* GPIO */
++	PAD_CFG_GPI_TRIG_OWN(GPP_F10, NONE, PLTRST, OFF, ACPI),	/* GPIO */
++	PAD_CFG_GPI_TRIG_OWN(GPP_F11, NONE, PLTRST, OFF, ACPI),	/* GPIO */
++	_PAD_CFG_STRUCT(GPP_F12, PAD_FUNC(NF1) | PAD_RESET(PLTRST) | PAD_TRIG(OFF), 0),	/* EMMC_CMD */
++	_PAD_CFG_STRUCT(GPP_F13, PAD_FUNC(NF1) | PAD_RESET(PLTRST) | PAD_TRIG(OFF), 0),	/* EMMC_DATA0 */
++	_PAD_CFG_STRUCT(GPP_F14, PAD_FUNC(NF1) | PAD_RESET(PLTRST) | PAD_TRIG(OFF), 0),	/* EMMC_DATA1 */
++	_PAD_CFG_STRUCT(GPP_F15, PAD_FUNC(NF1) | PAD_RESET(PLTRST) | PAD_TRIG(OFF), 0),	/* EMMC_DATA2 */
++	_PAD_CFG_STRUCT(GPP_F16, PAD_FUNC(NF1) | PAD_RESET(PLTRST) | PAD_TRIG(OFF), 0),	/* EMMC_DATA3 */
++	_PAD_CFG_STRUCT(GPP_F17, PAD_FUNC(NF1) | PAD_RESET(PLTRST) | PAD_TRIG(OFF), 0),	/* EMMC_DATA4 */
++	_PAD_CFG_STRUCT(GPP_F18, PAD_FUNC(NF1) | PAD_RESET(PLTRST) | PAD_TRIG(OFF), 0),	/* EMMC_DATA5 */
++	_PAD_CFG_STRUCT(GPP_F19, PAD_FUNC(NF1) | PAD_RESET(PLTRST) | PAD_TRIG(OFF), 0),	/* EMMC_DATA6 */
++	_PAD_CFG_STRUCT(GPP_F20, PAD_FUNC(NF1) | PAD_RESET(PLTRST) | PAD_TRIG(OFF), 0),	/* EMMC_DATA7 */
++	_PAD_CFG_STRUCT(GPP_F21, PAD_FUNC(NF1) | PAD_RESET(PLTRST) | PAD_TRIG(OFF), 0),	/* EMMC_RCLK */
++	_PAD_CFG_STRUCT(GPP_F22, PAD_FUNC(NF1) | PAD_RESET(PLTRST) | PAD_TRIG(OFF), 0),	/* EMMC_CLK */
++	_PAD_CFG_STRUCT(GPP_F23, PAD_FUNC(GPIO) | PAD_RESET(PLTRST) | PAD_TRIG(OFF) | PAD_BUF(TX_DISABLE) | (1 << 1), 0),	/* GPIO */
++
++	/* ------- GPIO Group GPP_G ------- */
++	_PAD_CFG_STRUCT(GPP_G0, PAD_FUNC(GPIO) | PAD_RESET(PLTRST) | PAD_TRIG(OFF) | PAD_BUF(TX_DISABLE) | (1 << 1), 0),	/* GPIO */
++	_PAD_CFG_STRUCT(GPP_G1, PAD_FUNC(GPIO) | PAD_RESET(PLTRST) | PAD_TRIG(OFF) | PAD_BUF(TX_DISABLE) | (1 << 1), 0),	/* GPIO */
++	_PAD_CFG_STRUCT(GPP_G2, PAD_FUNC(GPIO) | PAD_RESET(PLTRST) | PAD_TRIG(OFF) | PAD_BUF(TX_DISABLE) | (1 << 1), 0),	/* GPIO */
++	_PAD_CFG_STRUCT(GPP_G3, PAD_FUNC(GPIO) | PAD_RESET(PLTRST) | PAD_TRIG(OFF) | PAD_BUF(TX_DISABLE) | (1 << 1), 0),	/* GPIO */
++	_PAD_CFG_STRUCT(GPP_G4, PAD_FUNC(GPIO) | PAD_RESET(PLTRST) | PAD_TRIG(OFF) | PAD_BUF(TX_DISABLE) | (1 << 1), 0),	/* GPIO */
++	_PAD_CFG_STRUCT(GPP_G5, PAD_FUNC(GPIO) | PAD_RESET(PLTRST) | PAD_TRIG(OFF) | PAD_BUF(TX_DISABLE) | (1 << 1), 0),	/* GPIO */
++	_PAD_CFG_STRUCT(GPP_G6, PAD_FUNC(GPIO) | PAD_RESET(PLTRST) | PAD_TRIG(OFF) | PAD_BUF(TX_DISABLE) | (1 << 1), 0),	/* GPIO */
++	_PAD_CFG_STRUCT(GPP_G7, PAD_FUNC(GPIO) | PAD_RESET(PLTRST) | PAD_TRIG(OFF) | PAD_BUF(TX_DISABLE) | (1 << 1), 0),	/* GPIO */
++};
++
++#endif /* CFG_GPIO_H */
+diff --git a/src/mainboard/acer/sf314_52/mainboard.c b/src/mainboard/acer/sf314_52/mainboard.c
+new file mode 100644
+index 0000000000..c2f6215085
+--- /dev/null
++++ b/src/mainboard/acer/sf314_52/mainboard.c
+@@ -0,0 +1,53 @@
++/* SPDX-License-Identifier: GPL-2.0-only */
++
++#include <arch/io.h>
++#include <console/console.h>
++#include <device/device.h>
++#include <intelblocks/lpc_lib.h>
++
++#define IT8987E_SIO_IDX		0x25e
++#define IT8987E_SIO_DAT		0x25f
++#define IT8987E_LDN_SMFI	0x0f
++#define IT8987E_HLPCRAMBA_15_12	0xf5
++#define IT8987E_HLPCRAMBA_23_16	0xf6
++#define IT8987E_HLPCRAMBA_24	0xfc
++#define EC_H2RAM_BASE		0xfeff0000
++
++static uint8_t sio_read(uint8_t reg)
++{
++	outb(reg, IT8987E_SIO_IDX);
++	return inb(IT8987E_SIO_DAT);
++}
++
++static void sio_write(uint8_t reg, uint8_t val)
++{
++	outb(reg, IT8987E_SIO_IDX);
++	outb(val, IT8987E_SIO_DAT);
++}
++
++static void it8987e_configure_smfi(void)
++{
++	uint16_t chip_id = ((uint16_t)sio_read(0x20) << 8) | sio_read(0x21);
++	if (chip_id != 0x8987) {
++		printk(BIOS_WARNING, "IT8987E: unexpected chip ID 0x%04x at 0x%x\n",
++		       chip_id, IT8987E_SIO_IDX);
++		return;
++	}
++
++	sio_write(0x07, IT8987E_LDN_SMFI);
++	sio_write(0x30, 0x01);
++	sio_write(IT8987E_HLPCRAMBA_24, (EC_H2RAM_BASE >> 24) & 0x01);
++	sio_write(IT8987E_HLPCRAMBA_23_16, (EC_H2RAM_BASE >> 16) & 0xff);
++	sio_write(IT8987E_HLPCRAMBA_15_12, (EC_H2RAM_BASE >> 8) & 0xf0);
++	printk(BIOS_INFO, "IT8987E: SMFI H2RAM mapped to 0x%08x\n", EC_H2RAM_BASE);
++}
++
++static void mainboard_init(void *chip_info)
++{
++	lpc_open_mmio_window(EC_H2RAM_BASE, 0x10000);
++	it8987e_configure_smfi();
++}
++
++struct chip_operations mainboard_ops = {
++	.init = mainboard_init,
++};
+diff --git a/src/mainboard/acer/sf314_52/ramstage.c b/src/mainboard/acer/sf314_52/ramstage.c
+new file mode 100644
+index 0000000000..234d9a1d61
+--- /dev/null
++++ b/src/mainboard/acer/sf314_52/ramstage.c
+@@ -0,0 +1,24 @@
++/* SPDX-License-Identifier: GPL-2.0-only */
++
++#include <commonlib/helpers.h>
++#include <fsp/api.h>
++#include <option.h>
++#include <soc/ramstage.h>
++#include "gpio.h"
++
++void mainboard_silicon_init_params(FSP_S_CONFIG *params)
++{
++	FSPS_UPD *supd = container_of(params, FSPS_UPD, FspsConfig);
++
++	gpio_configure_pads(gpio_table, ARRAY_SIZE(gpio_table));
++
++	/* CFR user-configurable VT-d and device toggles */
++	if (!get_uint_option("vtd", 1)) {
++		supd->FspsTestConfig.VtdDisable = 1;
++		params->VtdBaseAddress[0] = 0;
++		params->VtdBaseAddress[1] = 0;
++	}
++	params->PortUsb20Enable[5] = get_uint_option("bluetooth", 1);
++	params->PortUsb20Enable[6] = get_uint_option("webcam", 1);
++	params->PortUsb20Enable[8] = get_uint_option("fingerprint", 1);
++}
+diff --git a/src/mainboard/acer/sf314_52/romstage.c b/src/mainboard/acer/sf314_52/romstage.c
+new file mode 100644
+index 0000000000..08b3940230
+--- /dev/null
++++ b/src/mainboard/acer/sf314_52/romstage.c
+@@ -0,0 +1,53 @@
++/* SPDX-License-Identifier: GPL-2.0-only */
++
++#include <console/console.h>
++#include <fsp/api.h>
++#include <option.h>
++#include <soc/romstage.h>
++#include <spd_bin.h>
++#include <string.h>
++
++void mainboard_memory_init_params(FSPM_UPD *mupd)
++{
++	FSP_M_CONFIG *mem_cfg = &mupd->FspmConfig;
++	const u16 rcomp_resistor[3] = { 200, 81, 100 };
++	const u16 rcomp_target[5] = { 100, 40, 20, 20, 26 };
++	const u8 dq_map[12] = {
++		0x0F, 0xF0, 0x00, 0xF0, 0x0F, 0xF0,
++		0x0F, 0x00, 0xFF, 0x00, 0xFF, 0x00
++	};
++	const u8 dqs_map_ch0[8] = { 1, 0, 3, 2, 5, 4, 6, 7 };
++	const u8 dqs_map_ch1[8] = { 2, 3, 1, 0, 6, 4, 5, 7 };
++
++	uintptr_t spd_ptr = spd_cbfs_map(0);
++	if (!spd_ptr)
++		die("spd.bin not found in CBFS\n");
++
++	const u8 *spd = (const u8 *)spd_ptr;
++	printk(BIOS_INFO, "SF314-52: SPD @ 0x%lx: %02x %02x %02x %02x (len=%u)\n",
++	       (unsigned long)spd_ptr, spd[0], spd[1], spd[2], spd[3],
++	       CONFIG_DIMM_SPD_SIZE);
++
++	memcpy(mem_cfg->DqByteMapCh0, dq_map, sizeof(dq_map));
++	memcpy(mem_cfg->DqByteMapCh1, dq_map, sizeof(dq_map));
++	memcpy(mem_cfg->DqsMapCpu2DramCh0, dqs_map_ch0, sizeof(dqs_map_ch0));
++	memcpy(mem_cfg->DqsMapCpu2DramCh1, dqs_map_ch1, sizeof(dqs_map_ch1));
++	memcpy(mem_cfg->RcompResistor, rcomp_resistor, sizeof(rcomp_resistor));
++	memcpy(mem_cfg->RcompTarget, rcomp_target, sizeof(rcomp_target));
++
++	mem_cfg->DqPinsInterleaved = 0;
++	mem_cfg->CaVrefConfig = 2;
++	mem_cfg->MemorySpdDataLen = CONFIG_DIMM_SPD_SIZE;
++	mem_cfg->MemorySpdPtr00 = spd_ptr;
++	mem_cfg->MemorySpdPtr01 = 0;
++	mem_cfg->MemorySpdPtr10 = spd_ptr;
++	mem_cfg->MemorySpdPtr11 = 0;
++
++	/* CFR user-configurable CPU / VT-d / IGD options */
++	mem_cfg->VmxEnable = get_uint_option("vmx", 1);
++	mem_cfg->HyperThreading = get_uint_option("hyper_threading", 1);
++	mem_cfg->ActiveCoreCount = get_uint_option("active_cores", 0);
++	mem_cfg->IgdDvmt50PreAlloc = get_uint_option("igd_dvmt", 2);
++	if (!get_uint_option("wifi", 1))
++		mem_cfg->PcieRpEnableMask &= ~(1 << 8);
++}
+diff --git a/src/mainboard/acer/sf314_52/spd/Makefile.mk b/src/mainboard/acer/sf314_52/spd/Makefile.mk
+new file mode 100644
+index 0000000000..952c0f86d3
+--- /dev/null
++++ b/src/mainboard/acer/sf314_52/spd/Makefile.mk
+@@ -0,0 +1,3 @@
++## SPDX-License-Identifier: GPL-2.0-only
++
++SPD_SOURCES = hynix_ddr4
+diff --git a/src/mainboard/acer/sf314_52/spd/hynix_ddr4.spd.hex b/src/mainboard/acer/sf314_52/spd/hynix_ddr4.spd.hex
+new file mode 100644
+index 0000000000..d01d7fa1c1
+--- /dev/null
++++ b/src/mainboard/acer/sf314_52/spd/hynix_ddr4.spd.hex
+@@ -0,0 +1,32 @@
++23 11 0c 03 45 21 00 08 00 60 00 03 02 03 00 00
++00 00 07 0d f8 0f 00 00 6e 6e 6e 11 00 6e f0 0a
++20 08 00 05 00 f0 2b 34 28 00 78 00 14 3c 00 00
++00 00 00 00 00 00 00 00 00 00 00 00 16 36 0b 35
++16 36 0b 35 00 00 16 36 0b 35 16 36 0b 35 00 00
++00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
++00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
++00 00 00 00 00 00 9c b5 00 00 00 00 e7 d6 0b e3
++0f 01 02 00 00 00 00 00 00 00 00 00 00 00 00 00
++00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
++00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
++00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
++00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
++00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
++00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
++00 00 00 00 00 00 00 00 00 00 00 00 00 00 c0 e2
++00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
++00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
++00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
++00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
++80 ad 01 00 00 00 00 00 00 48 4d 41 38 35 31 53
++36 41 46 52 36 4e 2d 55 48 20 20 20 20 00 80 ad
++ff 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
++00 00 00 00 00 00 00 00 00 00 00 00 00 dd 00 00
++00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
++00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
++00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
++00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
++00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
++00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
++00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
++00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
